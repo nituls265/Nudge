@@ -63,6 +63,11 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // Robolectric needs merged resources/manifest to host Compose UI tests on the JVM.
+        unitTests.isIncludeAndroidResources = true
+    }
+
     // F-Droid reproducible-builds requirement: strip the Google Play install
     // metadata block that Gradle otherwise embeds in the APK/AAB.
     dependenciesInfo {
@@ -96,6 +101,13 @@ dependencies {
     // Unit tests for the platform-agnostic telemetry core (JVM, in-memory fakes).
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+
+    // Compose UI tests that run on the plain JVM (no emulator): render the real
+    // chart composables and assert on what is drawn. Run as part of testFossDebugUnitTest.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation(libs.androidx.ui.test.manifest)
 
     // Phase-0 retention telemetry: persistent storage of the anonymous install ID
     // + opt-in flag + offline event queue. (Thin Supabase POST uses HttpURLConnection;

@@ -458,6 +458,7 @@ internal fun BarChart(
     onSelect: (Int?) -> Unit,
     modifier: Modifier = Modifier,
     valueFormatter: (Int) -> String = { it.toString() },
+    compactFormatter: (Int) -> String = ChartLabels::compactCount,
     minMaxCount: Int = 1
 ) {
     if (data.isEmpty()) return
@@ -585,6 +586,8 @@ internal fun BarChart(
                             accentColor   = accentColor,
                             maxCount      = maxCount,
                             isScrollsTab  = label.equals("Scrolls", ignoreCase = true),
+                            valueFormatter   = valueFormatter,
+                            compactFormatter = compactFormatter,
                             modifier      = Modifier.weight(1f),
                             onClick       = { onSelect(if (selectedIndex == index) null else index) }
                         )
@@ -610,7 +613,8 @@ internal fun BarChart(
                             accentColor    = accentColor,
                             maxCount       = maxCount,
                             isScrollsTab   = label.equals("Scrolls", ignoreCase = true),
-                            valueFormatter = valueFormatter,
+                            valueFormatter   = valueFormatter,
+                            compactFormatter = compactFormatter,
                             modifier       = Modifier.width(28.dp),
                             onClick        = { onSelect(if (selectedIndex == index) null else index) }
                         )
@@ -632,6 +636,7 @@ internal fun BarColumn(
     maxCount: Int,
     isScrollsTab: Boolean,
     valueFormatter: (Int) -> String = { it.toString() },
+    compactFormatter: (Int) -> String = ChartLabels::compactCount,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -663,8 +668,12 @@ internal fun BarColumn(
             .fillMaxHeight()
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClick() }
     ) {
-        if (timeRange == 7 && day.count > 0) {
-            Text(valueFormatter(day.count), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold,
+        if (ChartLabels.showsValue(timeRange, day.count > 0)) {
+            // 7 days: full-width bars → full formatter. 30 days / weekly 3-month
+            // bars are narrow → compact label (e.g. "1.2k", "2.3h") so it fits at the 12sp floor.
+            Text(if (timeRange == 7) valueFormatter(day.count) else compactFormatter(day.count),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold,
                 color = if (isToday) MaterialTheme.colorScheme.onBackground else Slate400)
             Spacer(Modifier.height(4.dp))
         }
@@ -936,10 +945,12 @@ internal fun SubScoreTrendChart(
                             if (hasData) onSelect(if (isSelected) null else index)
                         }
                 ) {
-                    if (selectedRange == 7) {
+                    if (ChartLabels.showsValue(selectedRange, true)) {
                         Box(modifier = Modifier.height(16.dp), contentAlignment = Alignment.BottomCenter) {
                             if (hasData) Text(
-                                value.toString(), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false,
+                                value.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1, softWrap = false,
                                 color = (if (isSelected || (isToday && !hasSelection))
                                     Color(tier!!.colorHex) else Slate500).copy(alpha = alpha),
                                 fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal

@@ -212,6 +212,7 @@ fun HistoryTab(vm: ScrollViewModel, onSettingsClick: () -> Unit) {
                 selectedIndex  = chartSelectedIndex,
                 onSelect       = { chartSelectedIndex = it },
                 valueFormatter = if (metricTab == "time") ::formatTotalMinutes else { v -> v.toString() },
+                compactFormatter = if (metricTab == "time") ChartLabels::compactMinutes else ChartLabels::compactCount,
                 minMaxCount    = if (metricTab == "time") 540 else 1
             )
         } else {

@@ -1,0 +1,1 @@
+History charts now show the number above every bar on the 30 Days and 3 Months views too (previously only 7 Days did), for scrolls, unlocks, screen time and the wellness and time hygiene trends. Large values are shortened, e.g. 1.2k or 2.3h. Also fixes a lint warning around call-mode tracking on older Android versions.

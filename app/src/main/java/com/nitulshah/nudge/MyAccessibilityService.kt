@@ -358,7 +358,9 @@ class MyAccessibilityService : AccessibilityService() {
 
     /** Stop call-mode tracking and flush any open call segment up to [flushAt]. */
     private fun stopCallModePolling(flushAt: Long = System.currentTimeMillis()) {
-        audioModeListener?.let { audioManager.removeOnModeChangedListener(it) }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            audioModeListener?.let { audioManager.removeOnModeChangedListener(it) }
+        }
         audioModeListener = null
         audioPollingJob?.cancel()
         audioPollingJob = null

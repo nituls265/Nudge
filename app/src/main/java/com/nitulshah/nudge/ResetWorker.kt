@@ -150,7 +150,13 @@ class ResetWorker(
                     lastUnlockMs                  = lastUnlockMs,
                     topApps                       = topApps,
                     previousDayLastUnlockMs       = prevDayLastUnlockMs,
-                    personalAvgFirstUnlockMinute  = avgFirstUnlockMinute
+                    personalAvgFirstUnlockMinute  = avgFirstUnlockMinute,
+                    scrollsTracked                = WellnessCalculator.scrollsTrackedFor(
+                        TrackingPrefs(applicationContext).mode(
+                            isAccessibilityServiceEnabled(applicationContext, MyAccessibilityService::class.java)
+                        ),
+                        scrollCount
+                    )
                 )
                 repo.upsertWellnessDay(
                     WellnessDay(

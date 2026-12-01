@@ -15,6 +15,10 @@ object TrackingState {
     // Day key the live counters belong to. Main-thread only.
     internal var currentDayString: String = ""
 
+    // The tracking mode the user is in (null until they have chosen one).
+    internal val _mode = MutableStateFlow<TrackingMode?>(null)
+    val mode: StateFlow<TrackingMode?> = _mode.asStateFlow()
+
     // Intervention state
     internal val _interventionState = MutableStateFlow<InterventionState>(InterventionState.Idle)
     val interventionState = _interventionState.asStateFlow()

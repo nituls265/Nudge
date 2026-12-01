@@ -49,6 +49,30 @@ class MyAccessibilityService : AccessibilityService() {
     // the service is attached and applicationContext is valid).
     private val repository by lazy { NudgeRepository.get(applicationContext) }
 
+    // Steps aside when a conflicting app (one that refuses to run beside an
+    // accessibility service) comes to the front. See ConflictCoordinator.
+    private val trackingPrefs by lazy { TrackingPrefs(applicationContext) }
+    private val conflictCoordinator by lazy {
+        ConflictCoordinator(
+            config = {
+                ConflictConfig(
+                    pauseForConflicts = trackingPrefs.pauseForConflicts,
+                    conflictApps      = trackingPrefs.conflictApps,
+                    ownPackage        = packageName
+                )
+            },
+            actions = object : ConflictActions {
+                override fun flushCounts() = persistScrollSnapshotNow()
+                override fun removeBubble() { this@MyAccessibilityService.removeBubble() }
+                override fun markPaused(pkg: String, nowMs: Long) = trackingPrefs.markPaused(pkg, nowMs)
+                override fun notifyPaused(pkg: String) = NotificationHelper.sendPaused(
+                    applicationContext, NotificationHelper.appLabel(applicationContext, pkg)
+                )
+                override fun disableService() = disableSelf()
+            }
+        )
+    }
+
     // Intervention state
     private var interventionScrollBase = 0
     private var cooldownJob: Job? = null
@@ -76,8 +100,20 @@ class MyAccessibilityService : AccessibilityService() {
     private var dayStartMs     = 0L
     private var nextMidnightMs = 0L
 
+    // Set once this service holds the shared session tracker, so onDestroy only
+    // releases what it acquired.
+    private var trackerAcquired = false
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
+
+        // Standard mode never uses this service. If it was switched on anyway,
+        // switch it straight off again.
+        if (TrackingPrefs(applicationContext).storedMode == TrackingMode.STANDARD.name) {
+            disableSelf()
+            return
+        }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         currentDayString = DayBoundary.today()
 
@@ -136,6 +172,14 @@ class MyAccessibilityService : AccessibilityService() {
 
         // Unlock, session and call tracking is shared with the watcher service.
         SessionTracker.acquire(applicationContext)
+        trackerAcquired = true
+
+        // Scroll tracking is on (again): any pause Nudge made is over.
+        if (trackingPrefs.pausedByNudge) {
+            trackingPrefs.clearPause()
+            NotificationHelper.clearPauseNotifications(applicationContext)
+        }
+        TrackingWatcherService.sync(applicationContext)
 
         serviceScope.launch {
             isBubbleVisible.collect { if (it) showBubble() else removeBubble() }
@@ -327,8 +371,12 @@ class MyAccessibilityService : AccessibilityService() {
     // ── Scroll event handling ─────────────────────────────────────────────────
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (_isPaused.value || event == null) return
+        if (event == null) return
         val packageName = event.packageName?.toString() ?: ""
+        // Before anything else, including the user's own pause: a conflicting
+        // app must never find the service running.
+        if (conflictCoordinator.onEvent(packageName)) return
+        if (_isPaused.value) return
         val now = System.currentTimeMillis()
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -502,6 +550,28 @@ class MyAccessibilityService : AccessibilityService() {
         return cachedDate
     }
 
+    /**
+     * Saves today's scroll counters right now, without the usual 2 s debounce and
+     * outside this service's scope (which is cancelled when the service stops).
+     */
+    private fun persistScrollSnapshotNow() {
+        val app   = applicationContext
+        val date  = currentDayString.ifEmpty { DayBoundary.today() }
+        val count = _scrollCount.value
+        val hours = hourlyScrollCounts.toMap()
+        val apps  = _appScrollCounts.value.toMap()
+        app.getSharedPreferences("NudgePrefs", Context.MODE_PRIVATE).edit()
+            .putInt("CURRENT_SCROLL_COUNT", count)
+            .putString("LAST_SCROLL_DATE", date)
+            .putString("APP_SCROLL_COUNTS", JSONObject(apps as Map<*, *>).toString())
+            .commit()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                NudgeRepository.get(app).persistScrollDay(date, count, hours, apps)
+            } catch (e: Exception) { e.printStackTrace() }
+        }
+    }
+
     private fun saveScrollToDatabase(date: String, count: Int) {
         val now = System.currentTimeMillis()
         if (now - lastSaveTime < 2000) return
@@ -533,11 +603,23 @@ class MyAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         cooldownJob?.cancel()
-        SessionTracker.release(applicationContext)
+        removeBubble()
+        if (instance === this) instance = null
+        if (trackerAcquired) {
+            trackerAcquired = false
+            SessionTracker.release(applicationContext)
+        }
         serviceScope.cancel()
     }
 
     companion object {
+        @Volatile private var instance: MyAccessibilityService? = null
+
+        /** Switches the service off if it is running (used when moving to Standard mode). */
+        fun stopIfRunning() {
+            instance?.disableSelf()
+        }
+
         // Intervention thresholds
         private const val VELOCITY_THRESHOLD   = 100 // scrolls in 5 min to trigger Level 1
         private const val ESCALATION_THRESHOLD = 50  // additional scrolls per level escalation

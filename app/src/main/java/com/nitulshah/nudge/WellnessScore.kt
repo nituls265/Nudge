@@ -31,11 +31,11 @@ enum class WellnessTier(
 data class WellnessScore(
     val total: Int,                    // 0–100
     val tier: WellnessTier,
-    val scrollVolume: Int,             // 0–30
+    val scrollVolume: Int,             // 0–30, or -1 when scrolls aren't tracked (Standard mode)
     val sessionBehaviour: Int,         // 0–20
     val unlockFrequency: Int,          // 0–15
     val timeHygiene: Int,              // 0–20
-    val appQuality: Int,               // 0–15
+    val appQuality: Int,               // 0–15, or -1 when scrolls aren't tracked (Standard mode)
     val flaggedApps: List<String>,     // display names of risky apps in the top-3 sources
     val todayScrolls: Int,             // total scrolls used to compute scroll volume
     val baselineScrolls: Int,          // 7-day avg used as reference (0 = no baseline yet)
@@ -112,6 +112,17 @@ enum class AppCategory(val pts: Int, val label: String) {
 
 object WellnessCalculator {
 
+    /** Session (20) + Unlock Frequency (15) + Time Hygiene (20): the points left when scrolls aren't tracked. */
+    private const val MAX_WITHOUT_SCROLLS = 55
+
+    /**
+     * Whether a given day's score should include the scroll-based components. In
+     * Standard mode scrolls are never counted, but a day that was recorded in
+     * Precision mode (it has scrolls) keeps its original scoring.
+     */
+    fun scrollsTrackedFor(mode: TrackingMode?, dayScrolls: Int): Boolean =
+        mode != TrackingMode.STANDARD || dayScrolls > 0
+
     /**
      * Whether a day recorded any scrolls or unlocks. Once tracking has started, a
      * day without either is a real day the phone wasn't used, and its 100 is earned;
@@ -135,6 +146,10 @@ object WellnessCalculator {
      * @param personalAvgFirstUnlockMinute the user's own rolling-average first-unlock
      *   time, as minutes since midnight (e.g. 6:15 AM = 375); null if not enough
      *   history yet. Used to reward a consistent daily rhythm — see [averageFirstUnlockMinute].
+     * @param scrollsTracked false when scrolls aren't being counted at all (Standard
+     *   mode). Scroll Volume and App Quality both depend on scrolls, so they are left
+     *   out (reported as -1) and the other three components are scaled to a 0–100
+     *   total, instead of handing out their full marks for free.
      */
     fun calculate(
         todayScrolls: Int,
@@ -146,7 +161,8 @@ object WellnessCalculator {
         lastUnlockMs: Long,
         topApps: List<Pair<String, Int>>,
         previousDayLastUnlockMs: Long = 0L,
-        personalAvgFirstUnlockMinute: Int? = null
+        personalAvgFirstUnlockMinute: Int? = null,
+        scrollsTracked: Boolean = true
     ): WellnessScore {
 
         // ── A: Scroll Volume (0–30) ───────────────────────────────────────────
@@ -154,7 +170,7 @@ object WellnessCalculator {
         // If the 7-day avg is below 30 the history is too sparse (new install,
         // manually-edited days, or genuinely very light past usage) — fall back
         // to the neutral "right on average" score so sparse data never gives 0.
-        val scrollVolume = if (sevenDayAvg < 30f) {
+        val scrollVolume = if (!scrollsTracked) -1 else if (sevenDayAvg < 30f) {
             if (todayScrolls == 0) 30 else 25  // zero scrolls is always best-case, even without a baseline to compare against
         } else {
             val pct = todayScrolls.toFloat() / sevenDayAvg
@@ -258,7 +274,7 @@ object WellnessCalculator {
         // If no scrolls have happened yet today, give full credit rather than
         // defaulting to MIXED (8 pts) just because topApps is empty.
         val topPkg = topApps.firstOrNull()?.first ?: ""
-        val appQuality = if (topPkg.isEmpty()) 15 else RiskyApps.classify(topPkg).pts
+        val appQuality = if (!scrollsTracked) -1 else if (topPkg.isEmpty()) 15 else RiskyApps.classify(topPkg).pts
 
         // Only flag the app that actually set appQuality — naming a top-5 app
         // that isn't topPkg would imply it caused the score when it didn't.
@@ -266,7 +282,10 @@ object WellnessCalculator {
             topPkg.takeIf { RiskyApps.packages.contains(it) }?.let { RiskyApps.displayNames[it] }
         )
 
-        val total = (scrollVolume + sessionBehaviour + unlockFrequency + timeHygiene + appQuality)
+        val earned = scrollVolume.coerceAtLeast(0) + sessionBehaviour + unlockFrequency +
+            timeHygiene + appQuality.coerceAtLeast(0)
+        val total = (if (scrollsTracked) earned
+                     else Math.round(earned * 100f / MAX_WITHOUT_SCROLLS))
             .coerceIn(0, 100)
         val tier  = WellnessTier.from(total)
 

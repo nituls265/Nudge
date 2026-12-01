@@ -27,6 +27,9 @@ fun SettingsSheet(vm: ScrollViewModel, onDismiss: () -> Unit) {
     val isBubbleVisible by vm.isBubbleVisible.collectAsState()
     val isPaused        by vm.isPaused.collectAsState()
     val syncCode        by vm.syncCode.collectAsState()
+    val trackingMode    by TrackingState.mode.collectAsState()
+    // The bubble and pause control scroll counting, which Standard mode doesn't do.
+    val scrollControls  = trackingMode != TrackingMode.STANDARD
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -51,6 +54,11 @@ fun SettingsSheet(vm: ScrollViewModel, onDismiss: () -> Unit) {
 
             Spacer(Modifier.height(20.dp))
 
+            TrackingSettingsSection(context)
+
+            Spacer(Modifier.height(20.dp))
+
+            if (scrollControls) {
             // ── Bubble toggle ─────────────────────────────────────────────────
             // Guides the user through the permission flow if either permission
             // is missing, rather than silently doing nothing.
@@ -96,9 +104,10 @@ fun SettingsSheet(vm: ScrollViewModel, onDismiss: () -> Unit) {
             }
 
             Spacer(Modifier.height(20.dp))
+            }
 
             // ── Laptop sync ───────────────────────────────────────────────────
-            LaptopSyncCard(syncCode = syncCode, context = context)
+            if (scrollControls) LaptopSyncCard(syncCode = syncCode, context = context)
 
             Spacer(Modifier.height(20.dp))
 

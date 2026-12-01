@@ -153,6 +153,19 @@ class ScrollViewModel(
         (avg * count).toInt()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+    /**
+     * Minutes spent today in the user's feed apps, read from usage stats. Only
+     * meaningful in Standard mode; refreshed every minute while on screen.
+     */
+    val feedTimeMin: StateFlow<Int> = flow {
+        val prefs = TrackingPrefs(appContext)
+        while (true) {
+            val perApp = UsageAccess.timeSinceMidnight(appContext, prefs.feedApps)
+            emit((FeedTimeAggregator.totalMs(perApp) / 60_000L).toInt())
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val screenTimeChartData: StateFlow<List<ScrollDay>> = _timeRange.flatMapLatest { days ->
         val startDate = DayBoundary.daysAgo(days - 1)
@@ -253,10 +266,10 @@ class ScrollViewModel(
         .combine(firstUnlockMs) { t, first -> WnTuple6(t.a, t.b, t.c, t.d, t.e, first) }
         .combine(lastUnlockMs)  { t, last  -> WnTuple7(t.a, t.b, t.c, t.d, t.e, t.f, last) }
         .combine(
-            combine(_previousDayLastUnlockMs, _personalAvgFirstUnlockMinute) { prevLast, avgMinute ->
-                prevLast to avgMinute
+            combine(_previousDayLastUnlockMs, _personalAvgFirstUnlockMinute, TrackingState.mode) { prevLast, avgMinute, mode ->
+                Triple(prevLast, avgMinute, mode)
             }
-        ) { t, (prevLast, avgMinute) ->
+        ) { t, (prevLast, avgMinute, mode) ->
             val liveTopApps = TrackingState.appScrollCounts.value
                 .entries
                 .filter { !isSystemPackage(it.key) }
@@ -273,7 +286,8 @@ class ScrollViewModel(
                 lastUnlockMs                  = t.g,
                 topApps                       = liveTopApps,
                 previousDayLastUnlockMs       = prevLast,
-                personalAvgFirstUnlockMinute  = avgMinute
+                personalAvgFirstUnlockMinute  = avgMinute,
+                scrollsTracked                = mode != TrackingMode.STANDARD
             )
         }
         .stateIn(
@@ -550,7 +564,8 @@ class ScrollViewModel(
                     lastUnlockMs                  = unlockDay?.lastUnlockMs ?: 0L,
                     topApps                       = topApps,
                     previousDayLastUnlockMs       = prevDayLastUnlockMs,
-                    personalAvgFirstUnlockMinute  = avgFirstUnlockMinute
+                    personalAvgFirstUnlockMinute  = avgFirstUnlockMinute,
+                    scrollsTracked                = WellnessCalculator.scrollsTrackedFor(TrackingState.mode.value, scrollCount)
                 )
 
                 repo.upsertWellnessDay(

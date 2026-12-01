@@ -40,7 +40,9 @@ fun HistoryTab(vm: ScrollViewModel, onSettingsClick: () -> Unit) {
 
     // ── Local UI state ────────────────────────────────────────────────────────
     // metricTab drives the raw-metrics chart (secondary section)
-    var metricTab by remember { mutableStateOf("scrolls") }
+    val trackingMode by TrackingState.mode.collectAsState()
+    val scrollsTracked = trackingMode != TrackingMode.STANDARD
+    var metricTab by remember(scrollsTracked) { mutableStateOf(if (scrollsTracked) "scrolls" else "unlocks") }
 
     // chartSelectedIndex resets whenever the active chart or time range changes
     // so stale selections never carry over to a different dataset
@@ -192,7 +194,9 @@ fun HistoryTab(vm: ScrollViewModel, onSettingsClick: () -> Unit) {
                 .background(Slate800, RoundedCornerShape(12.dp))
                 .padding(4.dp)
         ) {
-            TabButton("Scrolls", metricTab == "scrolls", MetricScrolls, Modifier.weight(1f)) { metricTab = "scrolls" }
+            if (scrollsTracked) {
+                TabButton("Scrolls", metricTab == "scrolls", MetricScrolls, Modifier.weight(1f)) { metricTab = "scrolls" }
+            }
             TabButton("Unlocks", metricTab == "unlocks", MetricUnlocks, Modifier.weight(1f)) { metricTab = "unlocks" }
             TabButton("Time",    metricTab == "time",    MetricTime,    Modifier.weight(1f)) { metricTab = "time"    }
         }
@@ -260,11 +264,11 @@ private fun WellnessDayBreakdown(point: WellnessHistoryPoint) {
     val score     = WellnessScore(
         total            = point.score,
         tier             = WellnessTier.from(point.score),
-        scrollVolume     = point.scrollVolume.coerceAtLeast(0),
+        scrollVolume     = point.scrollVolume,
         sessionBehaviour = point.sessionBehaviour.coerceAtLeast(0),
         unlockFrequency  = point.unlockFrequency.coerceAtLeast(0),
         timeHygiene      = point.timeHygiene.coerceAtLeast(0),
-        appQuality       = point.appQuality.coerceAtLeast(0),
+        appQuality       = point.appQuality,
         flaggedApps      = emptyList(),
         todayScrolls     = 0,
         baselineScrolls  = 0
@@ -272,11 +276,12 @@ private fun WellnessDayBreakdown(point: WellnessHistoryPoint) {
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionLabel("BREAKDOWN")
         Spacer(Modifier.height(10.dp))
-        ScoreComponent("Scroll Volume",    score.scrollVolume,     30)
+        // -1 means "not tracked" (Standard mode days, or no data): leave those rows out.
+        if (score.scrollVolume >= 0) ScoreComponent("Scroll Volume",    score.scrollVolume,     30)
         ScoreComponent("Session Length",   score.sessionBehaviour, 20)
         ScoreComponent("Unlock Frequency", score.unlockFrequency,  15)
         ScoreComponent("Time Hygiene",     score.timeHygiene,      20)
-        ScoreComponent("App Quality",      score.appQuality,       15)
+        if (score.appQuality >= 0) ScoreComponent("App Quality",      score.appQuality,       15)
     }
 }
 

@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        TrackingModeController.refresh(applicationContext)
         recordFirstLaunchDate()
         incrementChartHintCount()
         scheduleMidnightReset()
@@ -55,6 +56,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         checkAndResetIfDateChanged()
+        TrackingModeController.refresh(applicationContext)
+        TrackingWatcherService.sync(applicationContext)
         // Records one day_active per local calendar day (deduped). No-op until opt-in.
         Telemetry.onAppOpen()
     }

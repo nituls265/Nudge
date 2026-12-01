@@ -59,10 +59,22 @@ fun HomeTab(vm: ScrollViewModel, onSettingsClick: () -> Unit) {
     // Permissions live in system settings, so re-check every time the app comes
     // back to the foreground (e.g. after the user flips the switch and returns).
     val context = LocalContext.current
-    val trackingEnabled = rememberOnResume {
+    val mode by TrackingState.mode.collectAsState()
+    val feedTimeMin by vm.feedTimeMin.collectAsState()
+    val trackingPrefs = remember { TrackingPrefs(context) }
+    val accessibilityOn = rememberOnResume {
         isAccessibilityServiceEnabled(context, MyAccessibilityService::class.java)
     }
+    val usageGranted = rememberOnResume { UsageAccess.isGranted(context) }
+    val pausedByNudge = rememberOnResume { trackingPrefs.pausedByNudge }
+    // Standard mode needs no accessibility service; Precision needs it switched on.
+    val trackingEnabled = when (mode) {
+        TrackingMode.STANDARD  -> true
+        TrackingMode.PRECISION -> accessibilityOn
+        null                   -> false
+    }
     val overlayAllowed = rememberOnResume { Settings.canDrawOverlays(context) }
+    var noticeDismissed by remember { mutableStateOf(trackingPrefs.legacyNoticeDismissed) }
 
     Column(
         modifier = Modifier
@@ -78,11 +90,27 @@ fun HomeTab(vm: ScrollViewModel, onSettingsClick: () -> Unit) {
 
         Spacer(Modifier.height(32.dp))
 
-        // ── Setup: nothing is counted until the accessibility service is on ───
+        // Nothing is tracked until the user picks how Nudge should track.
+        if (mode == null) {
+            ModeChooserCard { TrackingModeController.choose(context, it) }
+            Spacer(Modifier.height(40.dp))
+            return@Column
+        }
+
+        // ── Setup: nothing is counted until tracking is on ────────────────────
         // Without it there's no data, and a score would just be the all-defaults
         // 100, so the setup card takes the score's place.
         if (!trackingEnabled) {
-            TrackingSetupCard(context = context, overlayAllowed = overlayAllowed)
+            if (pausedByNudge) {
+                PausedCard(
+                    context      = context,
+                    pausedFor    = trackingPrefs.pausedForPackage
+                        ?.let { NotificationHelper.appLabel(context, it) },
+                    usageGranted = usageGranted
+                )
+            } else {
+                TrackingSetupCard(context = context, overlayAllowed = overlayAllowed)
+            }
         } else {
             // ── Hero: score ring ──────────────────────────────────────────────
             // Shown from day one. Parts of the score that need history (scroll
@@ -93,6 +121,31 @@ fun HomeTab(vm: ScrollViewModel, onSettingsClick: () -> Unit) {
                 trendLabel     = scoreTrendLabel,
                 overallAverage = overallAverage,
                 overallDelta   = overallDelta
+            )
+        }
+
+        // Standard mode: usage access only adds feed-app time.
+        if (mode == TrackingMode.STANDARD && !usageGranted) {
+            Spacer(Modifier.height(16.dp))
+            UsageAccessCard(context)
+        }
+
+        // Precision without conflict pausing (for example people who set up before modes
+        // existed): one-time heads-up about banking apps.
+        if (mode == TrackingMode.PRECISION && accessibilityOn &&
+            !trackingPrefs.pauseForConflicts && !noticeDismissed
+        ) {
+            Spacer(Modifier.height(16.dp))
+            BankingNoticeCard(
+                onTurnOn = {
+                    TrackingModeController.setPauseForConflicts(context, true)
+                    noticeDismissed = true
+                    trackingPrefs.legacyNoticeDismissed = true
+                },
+                onDismiss = {
+                    noticeDismissed = true
+                    trackingPrefs.legacyNoticeDismissed = true
+                }
             )
         }
 
@@ -111,7 +164,9 @@ fun HomeTab(vm: ScrollViewModel, onSettingsClick: () -> Unit) {
             phoneScrolls  = scrollCount,
             laptopScrolls = laptopCount,
             unlocks       = unlockCount,
-            screenTimeMin = screenTimeMin
+            screenTimeMin = screenTimeMin,
+            scrollsTracked = mode != TrackingMode.STANDARD,
+            feedTimeMin   = feedTimeMin
         )
 
         Spacer(Modifier.height(24.dp))
@@ -378,7 +433,9 @@ private fun CompactMetricStrip(
     phoneScrolls: Int,
     laptopScrolls: Int,
     unlocks: Int,
-    screenTimeMin: Int
+    screenTimeMin: Int,
+    scrollsTracked: Boolean = true,
+    feedTimeMin: Int = 0
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -392,12 +449,17 @@ private fun CompactMetricStrip(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment     = Alignment.CenterVertically
         ) {
-            // Scrolls — show phone + laptop split when laptop is synced
-            val scrollValue = if (laptopScrolls > 0)
-                "📱$phoneScrolls+💻$laptopScrolls"
-            else
-                totalScrolls.toString()
-            MetricPill(label = "Scrolls",     value = scrollValue,                       color = MetricScrolls)
+            if (scrollsTracked) {
+                // Scrolls — show phone + laptop split when laptop is synced
+                val scrollValue = if (laptopScrolls > 0)
+                    "📱$phoneScrolls+💻$laptopScrolls"
+                else
+                    totalScrolls.toString()
+                MetricPill(label = "Scrolls",     value = scrollValue,                       color = MetricScrolls)
+            } else {
+                // Standard mode doesn't count scrolls; time in feed apps takes the slot.
+                MetricPill(label = "Feed time",   value = formatTotalMinutes(feedTimeMin),   color = MetricScrolls)
+            }
 
             // Thin divider
             Box(modifier = Modifier.width(1.dp).height(30.dp).background(Slate700))
@@ -461,14 +523,17 @@ private fun SubMetricBarsSection(score: WellnessScore) {
         // Scroll volume compares today against a full 7-day average; until that
         // exists the calculator gives neutral credit, so label it as such
         // rather than let the bar read as a real judgement.
-        ScoreComponent(
-            "Scroll Volume", score.scrollVolume, 30,
-            subLabel = if (score.baselineScrolls == 0) "Learning your baseline (needs 7 days)" else null
-        )
+        // Components that depend on scrolls are -1 in Standard mode: leave them out.
+        if (score.scrollVolume >= 0) {
+            ScoreComponent(
+                "Scroll Volume", score.scrollVolume, 30,
+                subLabel = if (score.baselineScrolls == 0) "Learning your baseline (needs 7 days)" else null
+            )
+        }
         ScoreComponent("Session Length",   score.sessionBehaviour, 20)
         ScoreComponent("Unlock Frequency", score.unlockFrequency,  15)
         ScoreComponent("Time Hygiene",     score.timeHygiene,      20)
-        ScoreComponent("App Quality",      score.appQuality,       15)
+        if (score.appQuality >= 0) ScoreComponent("App Quality",      score.appQuality,       15)
 
         // Flagged apps callout — only visible when relevant
         if (score.flaggedApps.isNotEmpty()) {

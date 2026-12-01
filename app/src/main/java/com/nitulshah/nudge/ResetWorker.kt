@@ -42,7 +42,7 @@ class ResetWorker(
                     .putInt("CURRENT_SCROLL_COUNT", 0)
                     .putString("LAST_SCROLL_DATE", yesterday)
                     .apply()
-                MyAccessibilityService.resetScrollCount()
+                TrackingState.resetScrollCount()
             }
 
             // ── Unlock: DB is source of truth ─────────────────────────────────
@@ -92,12 +92,12 @@ class ResetWorker(
                     .putFloat("TODAY_AVG_SESSION_MIN", 0f)
                     .putInt("TODAY_LONGEST_SESSION_MIN", 0)
                     .apply()
-                MyAccessibilityService.resetUnlockCount()
+                TrackingState.resetUnlockCount()
             }
 
             // ── App scrolls: DB already has per-app data; clear live state ─────
             prefs.edit().putString("APP_SCROLL_COUNTS", "{}").apply()
-            MyAccessibilityService._appScrollCounts.value = emptyMap()
+            TrackingState._appScrollCounts.value = emptyMap()
 
             // ── Wellness: compute final score for yesterday and persist ─────────
             // Only score days from when tracking first started. After that, a day

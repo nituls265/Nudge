@@ -2,13 +2,10 @@ package com.nitulshah.nudge
 
 import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.media.AudioManager
 import android.util.DisplayMetrics
 import android.view.*
 import android.view.accessibility.AccessibilityEvent
@@ -16,7 +13,23 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import com.nitulshah.nudge.data.DayBoundary
 import com.nitulshah.nudge.data.NudgeRepository
-import com.nitulshah.nudge.data.UnlockDay
+import com.nitulshah.nudge.TrackingState._appScrollCounts
+import com.nitulshah.nudge.TrackingState._avgSessionMin
+import com.nitulshah.nudge.TrackingState._firstUnlockMs
+import com.nitulshah.nudge.TrackingState._interventionState
+import com.nitulshah.nudge.TrackingState._isBubbleVisible
+import com.nitulshah.nudge.TrackingState._isPaused
+import com.nitulshah.nudge.TrackingState._lastUnlockMs
+import com.nitulshah.nudge.TrackingState._longestSessionMin
+import com.nitulshah.nudge.TrackingState._scrollCount
+import com.nitulshah.nudge.TrackingState._scrollTimestamps
+import com.nitulshah.nudge.TrackingState._unlockCount
+import com.nitulshah.nudge.TrackingState.currentDayString
+import com.nitulshah.nudge.TrackingState.hourlyScrollCounts
+import com.nitulshah.nudge.TrackingState.interventionState
+import com.nitulshah.nudge.TrackingState.isBubbleVisible
+import com.nitulshah.nudge.TrackingState.resetScrollCount
+import com.nitulshah.nudge.TrackingState.resetUnlockCount
 import org.json.JSONObject
 import java.util.Calendar
 import kotlinx.coroutines.*
@@ -30,7 +43,6 @@ class MyAccessibilityService : AccessibilityService() {
     private var bubbleTextView: TextView? = null
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private var currentDayString: String = ""
 
     // Single persistence coordinator shared with the ViewModel + ResetWorker.
     // `by lazy` defers construction until first use (inside IO coroutines, after
@@ -64,34 +76,9 @@ class MyAccessibilityService : AccessibilityService() {
     private var dayStartMs     = 0L
     private var nextMidnightMs = 0L
 
-    // Unlock tracking state
-    private var lastUnlockSaveTime = 0L
-    private val hourlyUnlockCounts = java.util.concurrent.ConcurrentHashMap<Int, Int>()
-
-    // ── Call / communication exclusion ────────────────────────────────────────
-    // AudioManager.MODE_IN_CALL  covers native GSM/cellular calls.
-    // AudioManager.MODE_IN_COMMUNICATION covers VoIP: WhatsApp, Zoom, Meet, etc.
-    // Time spent in either mode is excluded from session length so video calls
-    // don't penalise the Session Behaviour wellness metric.
-    private lateinit var audioManager: AudioManager
-    private var sessionCallMs    = 0L   // accumulated call ms in the current session
-    private var callModeStartMs  = 0L   // when the current call segment started (0 = not in call)
-    private var audioPollingJob: Job? = null
-    private var audioModeListener: AudioManager.OnModeChangedListener? = null
-
-    private val unlockReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                Intent.ACTION_USER_PRESENT -> onPhoneUnlocked()
-                Intent.ACTION_SCREEN_OFF   -> onScreenOff()
-            }
-        }
-    }
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        audioManager  = getSystemService(AUDIO_SERVICE)  as AudioManager
         currentDayString = DayBoundary.today()
 
         val prefs = getSharedPreferences("NudgePrefs", Context.MODE_PRIVATE)
@@ -124,35 +111,6 @@ class MyAccessibilityService : AccessibilityService() {
             _appScrollCounts.value = map
         }
 
-        _unlockCount.value        = if (isStale) 0 else prefs.getInt("CURRENT_UNLOCK_COUNT", 0)
-        _firstUnlockMs.value      = if (isStale) 0L else prefs.getLong("TODAY_FIRST_UNLOCK_MS", 0L)
-        _lastUnlockMs.value       = if (isStale) 0L else prefs.getLong("TODAY_LAST_UNLOCK_MS", 0L)
-        _avgSessionMin.value      = if (isStale) 0f else prefs.getFloat("TODAY_AVG_SESSION_MIN", 0f)
-        _longestSessionMin.value  = if (isStale) 0  else prefs.getInt("TODAY_LONGEST_SESSION_MIN", 0)
-
-        // Guard: if firstUnlockMs is from a previous day the unlock state is stale
-        // (ResetWorker missed midnight). Reset it so screen-time doesn't carry over.
-        if (!isStale && _firstUnlockMs.value > 0L) {
-            val firstUnlockDate = DayBoundary.keyOf(_firstUnlockMs.value)
-            if (firstUnlockDate != currentDayString) {
-                _unlockCount.value       = 0
-                _firstUnlockMs.value     = 0L
-                _lastUnlockMs.value      = 0L
-                _avgSessionMin.value     = 0f
-                _longestSessionMin.value = 0
-                prefs.edit()
-                    .putInt("CURRENT_UNLOCK_COUNT", 0)
-                    .putLong("SESSION_START_MS", 0L)
-                    .putLong("TODAY_FIRST_UNLOCK_MS", 0L)
-                    .putLong("TODAY_LAST_UNLOCK_MS", 0L)
-                    .putLong("TODAY_TOTAL_SESSION_MS", 0L)
-                    .putInt("TODAY_COMPLETED_SESSIONS", 0)
-                    .putFloat("TODAY_AVG_SESSION_MIN", 0f)
-                    .putInt("TODAY_LONGEST_SESSION_MIN", 0)
-                    .apply()
-            }
-        }
-
         // Stamp today as the active date immediately.
         // ResetWorker sets LAST_SCROLL_DATE = yesterday at midnight; without this,
         // any mid-day service restart sees isStale=true and wipes today's count.
@@ -171,18 +129,13 @@ class MyAccessibilityService : AccessibilityService() {
                 }
                 repository.scrollHoursForDate(currentDayString)
                     .forEach { hourlyScrollCounts[it.hour] = it.count }
-                repository.unlockHoursForDate(currentDayString)
-                    .forEach { hourlyUnlockCounts[it.hour] = it.count }
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
 
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_USER_PRESENT)
-            addAction(Intent.ACTION_SCREEN_OFF)
-        }
-        registerReceiver(unlockReceiver, filter)
+        // Unlock, session and call tracking is shared with the watcher service.
+        SessionTracker.acquire(applicationContext)
 
         serviceScope.launch {
             isBubbleVisible.collect { if (it) showBubble() else removeBubble() }
@@ -208,189 +161,6 @@ class MyAccessibilityService : AccessibilityService() {
                     InterventionState.Level1 -> if (isBubbleVisible.value) startAmberPulse()
                     else -> stopAmberPulse()
                 }
-            }
-        }
-    }
-
-    // ── Unlock event handlers ─────────────────────────────────────────────────
-
-    private fun onPhoneUnlocked() {
-        val now = System.currentTimeMillis()
-        val today = DayBoundary.today()
-
-        if (currentDayString.isNotEmpty() && currentDayString != today) {
-            // A new day started between the last scroll and this unlock.
-            // Save yesterday's scroll total and reset so that when the first
-            // scroll event arrives today it doesn't inherit the old count.
-            val prevDate  = currentDayString
-            val prevCount = _scrollCount.value
-            val prevHours = hourlyScrollCounts.toMap()
-            val prevApps  = _appScrollCounts.value.toMap()
-            serviceScope.launch(Dispatchers.IO) {
-                try {
-                    repository.persistScrollDay(prevDate, prevCount, prevHours, prevApps)
-                } catch (e: Exception) { e.printStackTrace() }
-            }
-            resetScrollCount()
-            hourlyScrollCounts.clear()
-            resetUnlockCount()
-            hourlyUnlockCounts.clear()
-        }
-        currentDayString = today
-
-        val prefs = getSharedPreferences("NudgePrefs", Context.MODE_PRIVATE)
-
-        val newCount = _unlockCount.value + 1
-        _unlockCount.value = newCount
-
-        prefs.edit().putLong("SESSION_START_MS", now).apply()
-
-        // Reset call exclusion counters for this new session and start polling
-        sessionCallMs   = 0L
-        callModeStartMs = 0L
-        startCallModePolling()
-
-        if (_firstUnlockMs.value == 0L) {
-            _firstUnlockMs.value = now
-            prefs.edit().putLong("TODAY_FIRST_UNLOCK_MS", now).apply()
-        }
-
-        _lastUnlockMs.value = now
-        prefs.edit()
-            .putInt("CURRENT_UNLOCK_COUNT", newCount)
-            .putLong("TODAY_LAST_UNLOCK_MS", now)
-            .apply()
-
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        hourlyUnlockCounts[hour] = (hourlyUnlockCounts[hour] ?: 0) + 1
-
-        saveUnlockToDatabase(today)
-    }
-
-    private fun onScreenOff() {
-        val now   = System.currentTimeMillis()
-        val prefs = getSharedPreferences("NudgePrefs", Context.MODE_PRIVATE)
-        val sessionStart = prefs.getLong("SESSION_START_MS", 0L)
-        if (sessionStart == 0L) return
-
-        // Stop audio polling and flush any in-progress call segment
-        stopCallModePolling(flushAt = now)
-
-        val rawDurationMs = now - sessionStart
-
-        // Subtract time spent on calls/video calls so they don't penalise the
-        // Session Behaviour metric.  Clamp to zero in case of any clock skew.
-        val billableDurationMs  = (rawDurationMs - sessionCallMs).coerceAtLeast(0L)
-        val billableDurationMin = billableDurationMs / 60_000f
-
-        val totalMs           = prefs.getLong("TODAY_TOTAL_SESSION_MS", 0L) + billableDurationMs
-        val completedSessions = prefs.getInt("TODAY_COMPLETED_SESSIONS", 0) + 1
-        val newAvgMin         = (totalMs / completedSessions / 60_000f)
-        val newLongest        = maxOf(_longestSessionMin.value, billableDurationMin.toInt())
-
-        _avgSessionMin.value     = newAvgMin
-        _longestSessionMin.value = newLongest
-
-        prefs.edit()
-            .putLong("SESSION_START_MS", 0L)
-            .putLong("TODAY_TOTAL_SESSION_MS", totalMs)
-            .putInt("TODAY_COMPLETED_SESSIONS", completedSessions)
-            .putFloat("TODAY_AVG_SESSION_MIN", newAvgMin)
-            .putInt("TODAY_LONGEST_SESSION_MIN", newLongest)
-            .apply()
-
-        val today = DayBoundary.today()
-        saveUnlockToDatabase(today)
-    }
-
-    // ── Call-mode tracking ─────────────────────────────────────────────────────
-    // MODE_IN_CALL      = native GSM/cellular calls
-    // MODE_IN_COMMUNICATION = VoIP: WhatsApp, Zoom, Google Meet, FaceTime, Teams …
-    // Any time spent in either mode is accumulated in sessionCallMs and later
-    // subtracted from the session duration in onScreenOff().
-    //
-    // On API 31+ (S) we use AudioManager.OnModeChangedListener, which is
-    // event-driven and reacts immediately to mode changes. On older API
-    // levels (24-30) that listener doesn't exist, so we fall back to polling
-    // AudioManager.mode every 8 seconds.
-    // Battery cost of the fallback: AudioManager.mode is a single binder
-    // read — negligible. 8-second resolution means worst-case ±8 s error on
-    // a 30-min call (~0.4%).
-
-    private fun updateCallMode(isInCall: Boolean, now: Long = System.currentTimeMillis()) {
-        if (isInCall) {
-            if (callModeStartMs == 0L) callModeStartMs = now   // call just started
-        } else {
-            if (callModeStartMs > 0L) {
-                sessionCallMs  += (now - callModeStartMs)       // call just ended
-                callModeStartMs = 0L
-            }
-        }
-    }
-
-    private fun startCallModePolling() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            audioModeListener?.let { audioManager.removeOnModeChangedListener(it) }
-            val listener = AudioManager.OnModeChangedListener { mode ->
-                val isInCall = mode == AudioManager.MODE_IN_CALL ||
-                               mode == AudioManager.MODE_IN_COMMUNICATION
-                updateCallMode(isInCall)
-            }
-            audioModeListener = listener
-            audioManager.addOnModeChangedListener(mainExecutor, listener)
-            // Capture the mode as it stands right now, in case a call is already in progress.
-            val isInCall = audioManager.mode == AudioManager.MODE_IN_CALL ||
-                           audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
-            updateCallMode(isInCall)
-        } else {
-            audioPollingJob?.cancel()
-            audioPollingJob = serviceScope.launch {
-                while (true) {
-                    val now      = System.currentTimeMillis()
-                    val isInCall = audioManager.mode == AudioManager.MODE_IN_CALL ||
-                                   audioManager.mode == AudioManager.MODE_IN_COMMUNICATION
-                    updateCallMode(isInCall, now)
-                    delay(8_000L)
-                }
-            }
-        }
-    }
-
-    /** Stop call-mode tracking and flush any open call segment up to [flushAt]. */
-    private fun stopCallModePolling(flushAt: Long = System.currentTimeMillis()) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            audioModeListener?.let { audioManager.removeOnModeChangedListener(it) }
-        }
-        audioModeListener = null
-        audioPollingJob?.cancel()
-        audioPollingJob = null
-        if (callModeStartMs > 0L) {
-            sessionCallMs  += (flushAt - callModeStartMs)
-            callModeStartMs = 0L
-        }
-    }
-
-    private fun saveUnlockToDatabase(date: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastUnlockSaveTime < 2000) return
-        lastUnlockSaveTime = now
-
-        val snapshot = UnlockDay(
-            date               = date,
-            count              = _unlockCount.value,
-            firstUnlockMs      = _firstUnlockMs.value,
-            lastUnlockMs       = _lastUnlockMs.value,
-            avgSessionMin      = _avgSessionMin.value,
-            longestSessionMin  = _longestSessionMin.value
-        )
-        val hourSnapshot = hourlyUnlockCounts.toMap()
-
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                // Atomic: unlock summary + hourly buckets written all-or-nothing.
-                repository.persistUnlockDay(snapshot, hourSnapshot)
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }
@@ -675,7 +445,7 @@ class MyAccessibilityService : AccessibilityService() {
             resetScrollCount(); hourlyScrollCounts.clear()
 
             // Also reset unlock/session state if ResetWorker missed midnight
-            resetUnlockCount(); hourlyUnlockCounts.clear()
+            resetUnlockCount(); SessionTracker.clearHourlyUnlocks()
             getSharedPreferences("NudgePrefs", Context.MODE_PRIVATE).edit()
                 .putInt("CURRENT_UNLOCK_COUNT", 0)
                 .putLong("SESSION_START_MS", 0L)
@@ -763,8 +533,7 @@ class MyAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         cooldownJob?.cancel()
-        audioPollingJob?.cancel()
-        try { unregisterReceiver(unlockReceiver) } catch (e: Exception) { e.printStackTrace() }
+        SessionTracker.release(applicationContext)
         serviceScope.cancel()
     }
 
@@ -772,72 +541,5 @@ class MyAccessibilityService : AccessibilityService() {
         // Intervention thresholds
         private const val VELOCITY_THRESHOLD   = 100 // scrolls in 5 min to trigger Level 1
         private const val ESCALATION_THRESHOLD = 50  // additional scrolls per level escalation
-
-        // Intervention state
-        internal val _interventionState = MutableStateFlow<InterventionState>(InterventionState.Idle)
-        val interventionState = _interventionState.asStateFlow()
-
-        fun resetIntervention() {
-            _interventionState.value = InterventionState.Idle
-        }
-
-        fun startInterventionCooldown() {
-            _interventionState.value = InterventionState.Cooldown
-        }
-
-        // Scroll state
-        private val _scrollCount = MutableStateFlow(0)
-        val scrollCount = _scrollCount.asStateFlow()
-
-        private val _scrollTimestamps = MutableStateFlow<List<Long>>(emptyList())
-        val scrollTimestamps = _scrollTimestamps.asStateFlow()
-
-        internal val hourlyScrollCounts = java.util.concurrent.ConcurrentHashMap<Int, Int>()
-
-        // Unlock state
-        private val _unlockCount       = MutableStateFlow(0)
-        val unlockCount                = _unlockCount.asStateFlow()
-
-        private val _firstUnlockMs     = MutableStateFlow(0L)
-        val firstUnlockMs              = _firstUnlockMs.asStateFlow()
-
-        private val _lastUnlockMs      = MutableStateFlow(0L)
-        val lastUnlockMs               = _lastUnlockMs.asStateFlow()
-
-        private val _avgSessionMin     = MutableStateFlow(0f)
-        val avgSessionMin              = _avgSessionMin.asStateFlow()
-
-        private val _longestSessionMin = MutableStateFlow(0)
-        val longestSessionMin          = _longestSessionMin.asStateFlow()
-
-        // Per-app scroll state
-        internal val _appScrollCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
-        val appScrollCounts = _appScrollCounts.asStateFlow()
-
-        // Shared UI state
-        private val _isBubbleVisible = MutableStateFlow(false)
-        val isBubbleVisible          = _isBubbleVisible.asStateFlow()
-
-        private val _isPaused = MutableStateFlow(false)
-        val isPaused          = _isPaused.asStateFlow()
-
-        fun togglePause()            { _isPaused.update { !it } }
-        fun toggleBubbleVisibility() { _isBubbleVisible.update { !it } }
-
-        fun resetScrollCount() {
-            _scrollCount.value = 0
-            _scrollTimestamps.value = emptyList()
-            hourlyScrollCounts.clear()
-            _appScrollCounts.value = emptyMap()
-            _interventionState.value = InterventionState.Idle
-        }
-
-        fun resetUnlockCount() {
-            _unlockCount.value       = 0
-            _firstUnlockMs.value     = 0L
-            _lastUnlockMs.value      = 0L
-            _avgSessionMin.value     = 0f
-            _longestSessionMin.value = 0
-        }
     }
 }

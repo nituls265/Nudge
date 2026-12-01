@@ -71,11 +71,11 @@ class ScrollViewModel(
 
     // ── Live state from the service ───────────────────────────────────────────
 
-    val scrollCount:       StateFlow<Int>   = MyAccessibilityService.scrollCount
-    val scrollTimestamps:  StateFlow<List<Long>> = MyAccessibilityService.scrollTimestamps
-    val isBubbleVisible:   StateFlow<Boolean> = MyAccessibilityService.isBubbleVisible
-    val isPaused:          StateFlow<Boolean> = MyAccessibilityService.isPaused
-    val interventionState: StateFlow<InterventionState> = MyAccessibilityService.interventionState
+    val scrollCount:       StateFlow<Int>   = TrackingState.scrollCount
+    val scrollTimestamps:  StateFlow<List<Long>> = TrackingState.scrollTimestamps
+    val isBubbleVisible:   StateFlow<Boolean> = TrackingState.isBubbleVisible
+    val isPaused:          StateFlow<Boolean> = TrackingState.isPaused
+    val interventionState: StateFlow<InterventionState> = TrackingState.interventionState
 
     // ── Laptop sync (Supabase) ────────────────────────────────────────────────
 
@@ -96,11 +96,11 @@ class ScrollViewModel(
         .laptopHistoryFlow(appContext)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    val unlockCount:       StateFlow<Int>   = MyAccessibilityService.unlockCount
-    val firstUnlockMs:     StateFlow<Long>  = MyAccessibilityService.firstUnlockMs
-    val lastUnlockMs:      StateFlow<Long>  = MyAccessibilityService.lastUnlockMs
-    val avgSessionMin:     StateFlow<Float> = MyAccessibilityService.avgSessionMin
-    val longestSessionMin: StateFlow<Int>   = MyAccessibilityService.longestSessionMin
+    val unlockCount:       StateFlow<Int>   = TrackingState.unlockCount
+    val firstUnlockMs:     StateFlow<Long>  = TrackingState.firstUnlockMs
+    val lastUnlockMs:      StateFlow<Long>  = TrackingState.lastUnlockMs
+    val avgSessionMin:     StateFlow<Float> = TrackingState.avgSessionMin
+    val longestSessionMin: StateFlow<Int>   = TrackingState.longestSessionMin
 
     // ── Time range ────────────────────────────────────────────────────────────
 
@@ -116,7 +116,7 @@ class ScrollViewModel(
         val startDate = DayBoundary.daysAgo(days - 1)
 
         repo.scrollHistorySince(startDate)
-            .combine(MyAccessibilityService.scrollCount) { raw, liveCount -> Pair(raw, liveCount) }
+            .combine(TrackingState.scrollCount) { raw, liveCount -> Pair(raw, liveCount) }
             .combine(laptopHistory) { (raw, liveCount), laptopMap ->
                 val today = DayBoundary.today()
                 val map   = raw.associateBy { it.date }.toMutableMap()
@@ -136,7 +136,7 @@ class ScrollViewModel(
     val unlockChartData: StateFlow<List<ScrollDay>> = _timeRange.flatMapLatest { days ->
         val startDate = DayBoundary.daysAgo(days - 1)
 
-        repo.unlockHistorySince(startDate).combine(MyAccessibilityService.unlockCount) { raw, liveCount ->
+        repo.unlockHistorySince(startDate).combine(TrackingState.unlockCount) { raw, liveCount ->
             val map = raw.associate { it.date to ScrollDay(it.date, it.count) }.toMutableMap()
             val today = DayBoundary.today()
             map[today] = ScrollDay(today, liveCount)
@@ -158,8 +158,8 @@ class ScrollViewModel(
         val startDate = DayBoundary.daysAgo(days - 1)
 
         val liveScreenTime = combine(
-            MyAccessibilityService.avgSessionMin,
-            MyAccessibilityService.unlockCount
+            TrackingState.avgSessionMin,
+            TrackingState.unlockCount
         ) { avg, count -> (avg * count).toInt() }
 
         repo.unlockHistorySince(startDate).combine(liveScreenTime) { raw, liveMin ->
@@ -257,7 +257,7 @@ class ScrollViewModel(
                 prevLast to avgMinute
             }
         ) { t, (prevLast, avgMinute) ->
-            val liveTopApps = MyAccessibilityService.appScrollCounts.value
+            val liveTopApps = TrackingState.appScrollCounts.value
                 .entries
                 .filter { !isSystemPackage(it.key) }
                 .sortedByDescending { it.value }
@@ -610,17 +610,17 @@ class ScrollViewModel(
     // ── Actions ───────────────────────────────────────────────────────────────
 
     fun togglePause() {
-        MyAccessibilityService.togglePause()
+        TrackingState.togglePause()
         AnalyticsHelper.logPauseToggled(isPaused.value)
     }
 
     fun toggleBubble() {
-        MyAccessibilityService.toggleBubbleVisibility()
+        TrackingState.toggleBubbleVisibility()
         AnalyticsHelper.logBubbleToggled(isBubbleVisible.value)
     }
 
     fun resetScrollCount() {
-        MyAccessibilityService.resetScrollCount()   // clears live in-memory state
+        TrackingState.resetScrollCount()   // clears live in-memory state
         AnalyticsHelper.logManualReset()
         val today = DayBoundary.today()
 

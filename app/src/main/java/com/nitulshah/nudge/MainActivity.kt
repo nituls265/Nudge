@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        val currentCount = MyAccessibilityService.scrollCount.value
+        val currentCount = TrackingState.scrollCount.value
         if (currentCount > 0) {
             AnalyticsHelper.logSessionSnapshot(currentCount)
         }
@@ -75,8 +75,8 @@ class MainActivity : ComponentActivity() {
         val lastDate = prefs.getString("LAST_SCROLL_DATE", "") ?: ""
         val today = DayBoundary.today()
         if (lastDate.isNotEmpty() && lastDate != today) {
-            MyAccessibilityService.resetScrollCount()
-            MyAccessibilityService.resetUnlockCount()
+            TrackingState.resetScrollCount()
+            TrackingState.resetUnlockCount()
         }
     }
 

@@ -34,12 +34,12 @@ class InterventionActivity : ComponentActivity() {
         setContent {
             InterventionOverlay(
                 onTakeBreak = {
-                    MyAccessibilityService.resetIntervention()
+                    TrackingState.resetIntervention()
                     AnalyticsHelper.logInterventionResponse("break", 3)
                     finish()
                 },
                 onIgnore = {
-                    MyAccessibilityService.startInterventionCooldown()
+                    TrackingState.startInterventionCooldown()
                     AnalyticsHelper.logInterventionResponse("ignore", 3)
                     finish()
                 }

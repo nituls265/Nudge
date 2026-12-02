@@ -75,7 +75,7 @@
         "name": "Can Nudge help me stop doomscrolling or cut down phone addiction?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Nudge is built to help you notice and cut back on compulsive scrolling. It counts your scrolls live, the bubble glows amber when you scroll fast, and if you keep going you get a notification and then a full-screen prompt to take a break. It is a self-awareness tool, not a medical treatment."
+          "text": "Nudge is built to help you notice and cut back on compulsive scrolling. In Precision mode it counts your scrolls live, the bubble glows amber when you scroll fast, and if you keep going you get a notification and then a full-screen prompt to take a break. Standard mode tracks sessions, unlocks and time in feed apps instead. It is a self-awareness tool, not a medical treatment."
         }
       },
       {
@@ -91,7 +91,7 @@
         "name": "Why does Nudge need the Accessibility permission?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Android only lets an app detect scrolling inside other apps through an Accessibility service, so that is how Nudge counts scrolls across your device. It also needs Display over other apps to show the floating bubble. Both can be revoked at any time in Android Settings."
+          "text": "Only in Precision mode. Android only lets an app detect scrolling inside other apps through an Accessibility service, so that is how Precision mode counts scrolls across your device. Standard mode uses no Accessibility service; it tracks unlocks, sessions and time in feed apps with Usage access instead and does not count scrolls. Precision also uses Display over other apps to show the floating bubble. Every permission can be revoked at any time in Android Settings."
         }
       },
       {
@@ -99,7 +99,15 @@
         "name": "Does Nudge read my screen?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "No. Nudge's Accessibility service only detects that a scroll happened and which app it was in. It never reads on-screen text, messages, images, or passwords, and it never taps or types for you."
+          "text": "No. Nudge's Accessibility service only detects that a scroll happened and which app it was in. It never reads on-screen text, messages, images, or passwords, and it never taps or types for you. Android's permission screen uses general wording that can sound broader."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does Nudge work with banking apps?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Some banking and government apps refuse to open while any third-party Accessibility service is on. Standard mode uses no Accessibility service, so it is not affected. In Precision mode, Nudge can pause itself while apps you choose are open and offer to switch scroll tracking back on afterwards. Android does not let an app switch its own Accessibility service on, so resuming takes a tap in Settings."
         }
       },
       {
@@ -241,10 +249,10 @@
           </ul>
         </div>
         <div class="card">
-          <h3>Why Nudge asks for Accessibility</h3>
-          <p>Android only lets an app notice scrolling in <em>other</em> apps through an Accessibility service, so that is how Nudge counts.</p>
-          <p>Nudge only listens for the signal that a scroll happened, plus which app it was in. It <strong>never reads screen content</strong>: no text, messages, images or passwords. It doesn’t tap or type for you either.</p>
-          <p>It also asks for <strong>Display over other apps</strong>, which is what lets the bubble float on top of other apps. You can revoke either permission at any time in Android settings.</p>
+          <h3>Two ways to track, two sets of permissions</h3>
+          <p><strong>Standard</strong> needs no Accessibility service. It uses <strong>Usage access</strong> to see which app is in front and for how long, for your time in feed apps, and it doesn’t count scrolls.</p>
+          <p><strong>Precision</strong> counts scrolls, and Android only lets an app notice scrolling in <em>other</em> apps through an Accessibility service. Nudge only listens for the signal that a scroll happened, plus which app it was in. It <strong>never reads screen content</strong>: no text, messages, images or passwords. It doesn’t tap or type for you either. Precision also asks for <strong>Display over other apps</strong>, which is what lets the bubble float on top of other apps.</p>
+          <p>You can revoke any permission at any time in Android settings.</p>
         </div>
       </div>
     </section>
@@ -259,7 +267,7 @@
         </div>
         <div class="card">
           <h3>Can Nudge help me stop doomscrolling or cut down phone addiction?</h3>
-          <p>Nudge is built to help you notice and cut back on compulsive scrolling. It counts your scrolls live, the bubble glows amber when you scroll fast, and if you keep going you get a notification and then a full-screen prompt to take a break. It is a self-awareness tool, not a medical treatment.</p>
+          <p>Nudge is built to help you notice and cut back on compulsive scrolling. In Precision mode it counts your scrolls live, the bubble glows amber when you scroll fast, and if you keep going you get a notification and then a full-screen prompt to take a break. Standard mode tracks sessions, unlocks and time in feed apps instead. It is a self-awareness tool, not a medical treatment.</p>
         </div>
         <div class="card">
           <h3>Is Nudge free?</h3>
@@ -267,11 +275,15 @@
         </div>
         <div class="card">
           <h3>Why does Nudge need the Accessibility permission?</h3>
-          <p>Android only lets an app detect scrolling inside other apps through an Accessibility service, so that is how Nudge counts scrolls across your device. It also needs Display over other apps to show the floating bubble. Both can be revoked at any time in Android Settings. <a href="accessibility-permission/">More on the Accessibility permission</a>.</p>
+          <p>Only in Precision mode. Android only lets an app detect scrolling inside other apps through an Accessibility service, so that is how Precision mode counts scrolls across your device. Standard mode uses no Accessibility service; it tracks unlocks, sessions and time in feed apps with Usage access instead and does not count scrolls. Precision also uses Display over other apps to show the floating bubble. Every permission can be revoked at any time in Android Settings. <a href="accessibility-permission/">More on the Accessibility permission</a>.</p>
         </div>
         <div class="card">
           <h3>Does Nudge read my screen?</h3>
-          <p>No. Nudge's Accessibility service only detects that a scroll happened and which app it was in. It never reads on-screen text, messages, images, or passwords, and it never taps or types for you.</p>
+          <p>No. Nudge's Accessibility service only detects that a scroll happened and which app it was in. It never reads on-screen text, messages, images, or passwords, and it never taps or types for you. Android's permission screen uses general wording that can sound broader.</p>
+        </div>
+        <div class="card">
+          <h3>Does Nudge work with banking apps?</h3>
+          <p>Some banking and government apps refuse to open while any third-party Accessibility service is on. Standard mode uses no Accessibility service, so it is not affected. In Precision mode, Nudge can pause itself while apps you choose are open and offer to switch scroll tracking back on afterwards. Android does not let an app switch its own Accessibility service on, so resuming takes a tap in Settings. <a href="accessibility-permission/#banking">More on banking apps</a>.</p>
         </div>
         <div class="card">
           <h3>Does Nudge work on iPhone?</h3>
@@ -343,8 +355,9 @@
           <p class="fine">Set up Nudge in about two minutes:</p>
           <ol class="steps">
             <li><strong>Install.</strong> Open the downloaded file from your notifications or Downloads. If Android asks, allow installs from your browser, then tap Install.</li>
-            <li><strong>Turn on tracking.</strong> Open Nudge and follow the Home screen to switch it on under Settings → Accessibility. If Android says the setting is restricted: Settings → Apps → Nudge → ⋮ → <em>Allow restricted settings</em>, then try again.</li>
-            <li><strong>Show the bubble</strong> (optional). Allow “Display over other apps”, then tap Show Bubble to see your live count.</li>
+            <li><strong>Choose how to track.</strong> Open Nudge and pick <em>Standard</em> (no Accessibility service, no scroll counts) or <em>Precision</em> (counts scrolls).</li>
+            <li><strong>Finish setup.</strong> Standard: optionally allow Usage access to see time in feed apps. Precision: follow the Home screen to switch Nudge on under Settings → Accessibility. If Android says the setting is restricted: Settings → Apps → Nudge → ⋮ → <em>Allow restricted settings</em>, then try again.</li>
+            <li><strong>Show the bubble</strong> (Precision, optional). Allow “Display over other apps”, then tap Show Bubble to see your live count.</li>
             <li><strong>Give it a week.</strong> Your score works from day one; its scroll-volume part learns your baseline over the first 7 days.</li>
           </ol>
         </div>

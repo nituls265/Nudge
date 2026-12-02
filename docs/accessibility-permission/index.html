@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Why Nudge needs Accessibility permission</title>
-  <meta name="description" content="Why Nudge's Android app asks for the Accessibility permission, exactly what it listens for, what it never reads, and how to revoke it.">
+  <meta name="description" content="When Nudge needs the Accessibility permission (Precision mode, not Standard), exactly what it listens for, what it never reads, what to do if a banking app objects, and how to revoke it.">
   <link rel="canonical" href="https://nituls265.github.io/Nudge/accessibility-permission/">
   <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
@@ -21,10 +21,10 @@
     "@context": "https://schema.org",
     "@type": "Article",
     "headline": "Why Nudge needs the Accessibility permission (and what it can't see)",
-    "description": "Why Nudge's Android app asks for the Accessibility permission, exactly what it listens for, what it never reads, and how to revoke it.",
+    "description": "When Nudge needs the Accessibility permission (Precision mode, not Standard), exactly what it listens for, what it never reads, what to do if a banking app objects, and how to revoke it.",
     "author": { "@type": "Person", "name": "Nitul Shah" },
     "datePublished": "2026-11-02",
-    "dateModified": "2026-11-02",
+    "dateModified": "2026-12-02",
     "mainEntityOfPage": "https://nituls265.github.io/Nudge/accessibility-permission/"
   }
   </script>
@@ -51,27 +51,56 @@
     <article class="content wrap" aria-labelledby="page-title">
       <p class="breadcrumb"><a href="../">Nudge</a> / Accessibility permission</p>
       <h1 id="page-title">Why Nudge needs the Accessibility permission (and what it can't see)</h1>
-      <p class="byline">By <a href="../about/">Nitul Shah</a> · Last updated <time datetime="2026-11-02">November 2, 2026</time></p>
+      <p class="byline">By <a href="../about/">Nitul Shah</a> · Last updated <time datetime="2026-12-02">December 2, 2026</time></p>
+
+      <h2>Do I have to give Nudge the Accessibility permission?</h2>
+      <p>No. Nudge has two ways to track, and you pick one the first time you open it (you can switch any time in Settings):</p>
+      <ul>
+        <li><strong>Standard</strong> uses no Accessibility service. It tracks unlocks, session length and your time in feed apps such as Instagram and YouTube. It does not count scrolls.</li>
+        <li><strong>Precision</strong> also counts every scroll, and that is the mode that needs the Accessibility permission. The rest of this page is about Precision unless it says otherwise.</li>
+      </ul>
 
       <h2>Why does an Android app need Accessibility just to count scrolls?</h2>
-      <p>Android deliberately gives apps no other way to detect what happens inside <em>other</em> apps. There is no public API for "tell me when the user scrolled in some other app." The only system-level channel that can observe that, across the whole device, is an <code>AccessibilityService</code> — a framework built for screen readers and other assistive tools. Nudge uses that same channel for one narrow purpose: counting scroll gestures, wherever they happen.</p>
+      <p>Android deliberately gives apps no other way to detect what happens inside <em>other</em> apps. There is no public API for "tell me when the user scrolled in some other app." The only system-level channel that can observe that, across the whole device, is an <code>AccessibilityService</code> — a framework built for screen readers and other assistive tools. In Precision mode Nudge uses that same channel for one narrow purpose: counting scroll gestures, wherever they happen.</p>
 
       <h2>What does Nudge's Accessibility service actually listen for?</h2>
       <p>It listens for <code>TYPE_VIEW_SCROLLED</code> accessibility events — the signal that something on screen just scrolled — plus the package name of the app that fired it (so scrolls can be grouped by app) and, briefly, the view's class name (used only to filter out false positives, like a keyboard animating in). Several heuristics then filter the noise out: events from keyboard/input-method packages, events within 500 ms of a window or text change, scrolls inside an on-screen text field, and the kinetic "glide" tail of a single swipe are all discarded so one real swipe counts once.</p>
 
       <h2>What does it never read?</h2>
       <p>It never reads on-screen <strong>text, messages, images, or passwords</strong>, and it never inspects node content, view hierarchies, or clipboard data. It also never taps, types, or otherwise acts on your behalf — it only observes that a scroll event fired and which app it came from. Everything it does with that signal — counting, debouncing, grouping by app — happens inside the app itself, which is open source, so this can be checked directly in <a href="https://github.com/nituls265/Nudge/blob/main/app/src/main/java/com/nitulshah/nudge/MyAccessibilityService.kt">MyAccessibilityService.kt</a>.</p>
+      <p>The service's configuration (<a href="https://github.com/nituls265/Nudge/blob/main/app/src/main/res/xml/accessibility_service_config.xml">accessibility_service_config.xml</a>) declares no capability to retrieve window content or to perform gestures. On a phone with Nudge's service on, the command <code>adb shell dumpsys accessibility</code> lists it with <code>capabilities=0</code>.</p>
 
-      <h2>What's the second permission for?</h2>
-      <p>Nudge also asks for <strong>Display over other apps</strong> (<code>SYSTEM_ALERT_WINDOW</code>). That's what lets the small floating bubble — showing your live scroll count — draw on top of whatever app you're using. It's unrelated to Accessibility and doesn't grant any extra visibility into other apps.</p>
+      <h2>Why does Android say Nudge can read and control my screen?</h2>
+      <p>When you switch on an accessibility service, Android can show a "full control of your device" warning that says it can read all content on the screen and perform actions for you. That wording is Android's general warning for accessibility services from apps that aren't assistive tools, and it can sound broader than what a particular service has declared. For Nudge, the two paragraphs above are what the service does and does not do, and you can check them in the source.</p>
 
-      <h2>How do I revoke either permission?</h2>
-      <p>Both are ordinary Android system permissions, controlled entirely in Settings, not inside Nudge:</p>
+      <h2 id="banking">A banking app says Nudge is a problem. What can I do?</h2>
+      <p>Some banking and government apps refuse to open while <em>any</em> third-party accessibility service is switched on. The check is about the service being on, not about what it can do. Nudge has been seen to trigger it in HDFC and IRCTC, for example. You have these options:</p>
+      <ul>
+        <li><strong>Use Standard mode.</strong> With no Accessibility service, there is nothing for those apps to object to. Switch in Settings → Tracking mode.</li>
+        <li><strong>Let Precision pause itself.</strong> In Settings, turn on "Pause for banking apps" and use "Choose apps that block Nudge" to pick the apps. When one of them comes to the front, Nudge saves your counts, switches its service off and shows a notification. When you later open a feed app, it offers to switch scroll tracking back on. If the banking app already showed its warning the first time, close it and open it again.</li>
+        <li><strong>Switch Nudge off yourself</strong> in Android Settings → Accessibility before using the app, and back on afterwards.</li>
+      </ul>
+      <p>Android does not let an app switch its own accessibility service back on, so after a pause you turn it on again from the notification or in Android's Accessibility settings. Nudge can only stop itself, not start itself. Whether a particular banking app lets you in after a pause depends on when that app does its check, which varies by app.</p>
+
+      <h2>What does Standard mode use instead?</h2>
+      <p>Standard mode asks for <strong>Usage access</strong>. That lets Android tell Nudge which app is in front and for how long, which is how it works out your time in feed apps. It is used on the phone only; the figures are not stored in the cloud or sent anywhere. Unlock and session tracking in Standard mode need no special permission, so they work even if you decline Usage access. Without it you simply don't see time in feed apps.</p>
+      <p>Because Standard mode doesn't count scrolls, the wellness score leaves out its two scroll-based drivers and scales the rest; see <a href="../wellness-score/">how the wellness score works</a>.</p>
+
+      <h2>What are the other permissions for?</h2>
+      <ul>
+        <li><strong>Display over other apps</strong> (<code>SYSTEM_ALERT_WINDOW</code>) lets the small floating bubble — showing your live scroll count — draw on top of whatever app you're using. It is used by Precision mode, is unrelated to Accessibility, and doesn't grant any extra visibility into other apps.</li>
+        <li><strong>Notifications</strong> are used for the nudge when you scroll fast, and for the pause and resume notices described above.</li>
+        <li><strong>A small background service</strong> keeps unlock and session tracking running when the Accessibility service is off. It runs in Standard mode, or in Precision mode while "Pause for banking apps" is on, and shows a quiet, low-priority notification while it does.</li>
+      </ul>
+
+      <h2>How do I revoke the permissions?</h2>
+      <p>All of them are ordinary Android system permissions, controlled entirely in Settings, not inside Nudge:</p>
       <ul>
         <li><strong>Accessibility:</strong> Settings → Accessibility → find "Nudge Scroll Tracker" → turn it off.</li>
+        <li><strong>Usage access:</strong> Android Settings → Apps → Special app access → Usage access → Nudge → turn it off (the wording varies by phone).</li>
         <li><strong>Display over other apps:</strong> Settings → Apps → Nudge → Display over other apps → turn it off.</li>
       </ul>
-      <p>Turning either off immediately stops that capability; scroll counting stops the moment Accessibility is off, and the bubble disappears the moment the overlay permission is off. Nothing you've already recorded locally is deleted by doing this.</p>
+      <p>Turning one off immediately stops that capability: scroll counting stops the moment Accessibility is off, feed-app time stops when Usage access is off, and the bubble disappears the moment the overlay permission is off. Nothing you've already recorded locally is deleted by doing this. Switching to Standard mode in Nudge's own Settings also switches the Accessibility service off.</p>
 
       <div class="content-cta">
         <a class="btn btn-primary js-download" href="https://github.com/nituls265/Nudge/releases/latest/download/app-foss-release.apk">Download for Android</a>

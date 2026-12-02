@@ -20,12 +20,14 @@ A draggable floating bubble shows the live count on top of whatever app you're u
 >
 > [<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="45">](https://f-droid.org/packages/com.nitulshah.nudge/)
 >
-> Last documented: 2026-11-01
+> Last documented: 2026-12-02
 
 ## Features
 
-- **All-app scroll counter.** Uses an Android `AccessibilityService` to detect scroll gestures across the whole device, not just inside one app.
-- **Floating bubble overlay.** Shows the running daily count on top of any app. Drag it anywhere; it snaps to the nearest screen edge with a smooth animation and pulses on each new scroll. Position is remembered across service restarts.
+- **Two tracking modes.** *Standard* uses no accessibility service: it tracks unlocks, sessions and time in feed apps (via Android's usage access) and does not count scrolls, so apps that refuse to run beside an accessibility service are unaffected. *Precision* adds the scroll counter below. The user chooses on first launch and can switch in Settings; people who set Nudge up before modes existed stay on Precision.
+- **Banking-app pause (Precision).** Optionally, Nudge switches its accessibility service off (`disableSelf()`) while a user-chosen app such as a banking app is in front, saves its counts, shows a notification, and offers to resume when a feed app opens. Android doesn't let an app re-enable its own accessibility service, so resuming is a tap in Settings.
+- **All-app scroll counter (Precision).** Uses an Android `AccessibilityService` to detect scroll gestures across the whole device, not just inside one app.
+- **Floating bubble overlay (Precision).** Shows the running daily count on top of any app. Drag it anywhere; it snaps to the nearest screen edge with a smooth animation and pulses on each new scroll. Position is remembered across service restarts.
 - **History dashboard** (Jetpack Compose + Material 3): today's total, peak hour, average per day, and a bar chart with 7 / 30 / 90 day toggles. The 3-month view is bucketed into weekly averages.
 - **Pause and reset.** Pause the counter when you don't want it tracking, or reset today's count manually. A manual reset saves the current count to history before wiping.
 - **Crash-safe persistence.** Every counted scroll is written immediately to `SharedPreferences` and throttled (≤ once per 2 s) to a Room database, so the count survives the OS killing the service.
@@ -35,7 +37,8 @@ A draggable floating bubble shows the live count on top of whatever app you're u
 ## Tech stack
 
 - Kotlin, Jetpack Compose, Material 3
-- Android `AccessibilityService` + `WindowManager` overlay
+- Android `AccessibilityService` + `WindowManager` overlay (Precision mode)
+- `UsageStatsManager` and a small foreground service for Standard mode and the resume prompt
 - Room (SQLite) for history, SharedPreferences for the live counter and bubble position
 - WorkManager for the daily reset job
 - Supabase (Postgres + PostgREST) for opt-in telemetry and laptop-sync — plain HTTPS calls, no SDK
@@ -45,17 +48,20 @@ A draggable floating bubble shows the live count on top of whatever app you're u
 
 ## How it works
 
-The app revolves around a single source of truth in `MyAccessibilityService`: the live count, scroll timestamps, and pause/bubble flags are exposed as `MutableStateFlow`s on the service's companion object. Both the UI and the bubble read from those flows, so everything stays in sync without explicit IPC.
+The app revolves around a single source of truth in `TrackingState`: the live count, scroll timestamps, unlock and session figures, the tracking mode and the pause/bubble flags are `MutableStateFlow`s on a process-wide object, not on any one service. Both the UI and the bubble read from those flows, so everything stays in sync without explicit IPC, and counters survive a service being switched off.
+
+Unlock, session and call-time tracking live in `SessionTracker`, a reference-counted object that both services acquire, so it keeps running whichever of them is alive and never double-counts.
 
 ```
 AccessibilityEvent
         │
         ▼
-MyAccessibilityService  ── StateFlow ──▶  ScrollViewModel ──▶  MainScreen (Compose)
-        │                                       │
-        ├── SharedPreferences (live count)      └── Room history (chart data)
-        │
-        └── Floating bubble (WindowManager overlay)
+MyAccessibilityService  ──▶  TrackingState ── StateFlow ──▶  ScrollViewModel ──▶  MainScreen (Compose)
+        │                          ▲                                 │
+        ├── SharedPreferences      │                                 └── Room history (chart data)
+        ├── Floating bubble        │
+        └── ConflictCoordinator    └── SessionTracker ◀── TrackingWatcherService (Standard mode,
+            (pause for chosen apps)    (unlocks, sessions)     and resume prompts in Precision)
 
 Midnight:  ResetWorker ──▶ Room (lock yesterday) + Supabase + wipe prefs
 ```
@@ -82,7 +88,18 @@ app/src/main/java/com/nitulshah/nudge/
 ├── MainScreen.kt                # Dashboard UI (cards, chart, controls, time chips)
 ├── ScrollViewModel.kt           # Bridges service flows + Room into chart data
 ├── ViewModelFactory.kt          # Injects the ScrollDao into ScrollViewModel
-├── MyAccessibilityService.kt    # Scroll detection (7 filters), overlay bubble, SSOT state
+├── MyAccessibilityService.kt    # Scroll detection (7 filters), overlay bubble, banking-app pause
+├── TrackingState.kt             # Live counters, mode and flags shared across the app
+├── SessionTracker.kt            # Unlock / session / call-time tracking, shared by both services
+├── TrackingWatcherService.kt    # Foreground service: Standard mode, resume prompts, boot restart
+├── TrackingPrefs.kt             # Mode, app lists and pause state (SharedPreferences)
+├── TrackingModeController.kt    # The one place that changes mode
+├── ConflictCoordinator.kt       # Decides when to pause for a chosen app (pure logic)
+├── ReenablePrompter.kt          # Decides when to offer to resume (pure logic)
+├── ResumeWatcher.kt             # One tick of the resume loop, used by the service and tests
+├── UsageAccess.kt / UsageLogic.kt # Usage-stats reading; foreground and feed-time maths
+├── AppLists.kt                  # Default feed apps and default banking-app list
+├── ModeCards.kt / ModeSettings.kt # Mode chooser, pause card, Settings section, app pickers
 ├── AccessibilityServiceUtils.kt # "Is the service enabled?" helper
 ├── ResetWorker.kt               # Midnight rollover (Room write + analytics + wipe)
 ├── AnalyticsHelper.kt           # Product-analytics events (opt-in, Supabase)
@@ -99,12 +116,20 @@ app/src/main/res/
 
 ## Permissions
 
-The app needs two permissions, both granted by the user from system settings (not from a runtime dialog):
+What is needed depends on the tracking mode. Special permissions are granted by the user from system settings (not from a runtime dialog):
 
-- **`SYSTEM_ALERT_WINDOW`** — to draw the floating bubble over other apps. Declared in `AndroidManifest.xml`; the user grants it via Settings → Apps → Display over other apps.
-- **Accessibility service** (`BIND_ACCESSIBILITY_SERVICE`) — to read `TYPE_VIEW_SCROLLED` events from any app. The user must enable "Nudge Scroll Tracker" under Settings → Accessibility.
+**Standard mode**
+- **Usage access** (`PACKAGE_USAGE_STATS`) — optional; shows time in feed apps. Unlocks and sessions work without it.
 
-The "Show Bubble" button checks both and routes the user to the right settings screen if either is missing.
+**Precision mode**
+- **Accessibility service** (`BIND_ACCESSIBILITY_SERVICE`) — to read `TYPE_VIEW_SCROLLED` events from any app. The user must enable "Nudge Scroll Tracker" under Settings → Accessibility. The service declares no capability to read window content or perform gestures (`dumpsys accessibility` shows `capabilities=0`).
+- **`SYSTEM_ALERT_WINDOW`** — to draw the floating bubble over other apps. The user grants it via Settings → Apps → Display over other apps.
+- **Usage access** — optional; lets the resume prompt notice a feed app opening after a pause.
+
+**Both**
+- **`POST_NOTIFICATIONS`**, **`FOREGROUND_SERVICE`** / **`FOREGROUND_SERVICE_SPECIAL_USE`** and **`RECEIVE_BOOT_COMPLETED`** — for the quiet watcher service (Standard mode, or Precision with the banking-app pause on) that keeps unlock and session tracking running when the accessibility service is off, and restarts it after a reboot.
+
+The "Show Bubble" button checks the overlay and accessibility permissions and routes the user to the right settings screen if either is missing.
 
 ## Product-analytics events
 
@@ -134,7 +159,11 @@ Steps:
 
 1. Clone the repo and open it in Android Studio.
 2. Let Gradle sync, then run the `dev` flavor's `app` configuration on a device or emulator running Android 7.0 (API 24) or higher. Use the `foss` flavor (`assembleFossDebug` / `installFossDebug`) for a build with analytics/telemetry compiled out entirely — laptop-sync still works, feature parity with `dev` otherwise.
-3. On first launch, tap **Show Bubble** and grant the two permissions when prompted.
+3. On first launch, choose **Standard** or **Precision**. For Precision, switch on the accessibility service when prompted, then tap **Show Bubble** and grant "Display over other apps" if you want the bubble.
+
+### Testing the banking-app pause
+
+`tools/guard-sim/` is a small standalone app that behaves like a banking app that refuses to run beside a third-party accessibility service. It can run its check at launch, on every resume, or every second, and logs each check (logcat tag `GuardSim`). Build it from the repo root with `./gradlew -p tools/guard-sim assembleDebug`, install it next to Nudge, add it under Settings → Choose apps that block Nudge, and see whether Nudge steps aside in time.
 
 ## Privacy & telemetry
 
@@ -370,7 +399,8 @@ it requires allowing its domain in the page's Content-Security-Policy.
 
 ## Roadmap / known gaps
 
-- No unit/instrumentation tests beyond the scaffolded `ExampleUnitTest` and `ExampleInstrumentedTest`.
+- The banking-app pause is tested against Nudge's own logic and a stand-in app (below), not yet against real banking apps. Whether a given app lets you in after a pause depends on when that app checks for accessibility services. The default list (HDFC Bank, IRCTC) uses package names that should be confirmed on a device.
+- Unit and Robolectric tests cover the score, the mode and pause logic, the resume prompts and the mode screens (`./gradlew testFossDebugUnitTest`). There are no instrumented (on-device) tests.
 - iOS is on the roadmap; the telemetry core (`telemetry/core/`) is pure Kotlin
   with no platform imports, so it lifts into a KMP `commonMain` unchanged (the
   `telemetry/android/` files become the `androidMain` actuals).

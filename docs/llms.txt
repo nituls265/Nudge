@@ -4,19 +4,23 @@
 
 # Nudge
 
-Nudge is a free, open-source Android app with a live scroll counter and a
-daily wellness score (0-100). A floating bubble shows the running scroll
-count over any app, and gentle nudges (notification, then full-screen
-prompt) appear when you scroll fast. No account, no ads.
+Nudge is a free, open-source Android app with a daily wellness score (0-100)
+and, in Precision mode, a live scroll counter. A floating bubble shows the
+running scroll count over any app, and gentle nudges (notification, then
+full-screen prompt) appear when you scroll fast. No account, no ads.
 
 Key facts:
 - Platform: Android 7.0+ (minSdk 24). No iOS app yet; an iPhone waitlist is
   on the home page.
 - License: Apache License 2.0. Source: https://github.com/nituls265/Nudge
 - Price: free, no in-app purchases.
-- Permissions: Android Accessibility service (to detect scroll gestures in
-  other apps) and "Display over other apps" (to show the floating bubble).
-  Neither reads on-screen text, messages, images, or passwords.
+- Two tracking modes. Standard: no Accessibility service; tracks unlocks,
+  sessions and time in feed apps using Android's Usage access; does not count
+  scrolls. Precision: counts scrolls using the Accessibility service and
+  "Display over other apps" (for the floating bubble); can pause itself while
+  apps the user chooses (for example banking apps that block accessibility
+  services) are open. The Accessibility service never reads on-screen text,
+  messages, images, or passwords.
 - Privacy: scroll/usage history is stored locally on the device by default.
   Analytics are opt-in and off by default, and absent entirely from the
   published APK and F-Droid build. An optional, off-by-default
@@ -24,14 +28,16 @@ Key facts:
   laptop.
 - Wellness score: built from five drivers — scroll volume, session
   behaviour, unlock frequency, time hygiene, and app quality — mapped to
-  five tiers (Mindful, Balanced, Drifting, Heavy Use, Overloaded).
+  five tiers (Mindful, Balanced, Drifting, Heavy Use, Overloaded). In
+  Standard mode the two scroll-based drivers are left out and the rest are
+  scaled to 0-100.
 
 ## Pages
 
 - [Home](https://nituls265.github.io/Nudge/): overview, download, FAQ.
 - [About](https://nituls265.github.io/Nudge/about/): who builds Nudge and why.
 - [How to stop doomscrolling](https://nituls265.github.io/Nudge/stop-doomscrolling/): what it is, practical steps, and how Nudge's nudges work.
-- [Why Nudge needs the Accessibility permission](https://nituls265.github.io/Nudge/accessibility-permission/): what it listens for and what it never reads.
+- [Why Nudge needs the Accessibility permission](https://nituls265.github.io/Nudge/accessibility-permission/): when it is needed, what it listens for, what it never reads, and what to do if a banking app objects.
 - [How the wellness score works](https://nituls265.github.io/Nudge/wellness-score/): the five drivers and five tiers.
 - [Source code](https://github.com/nituls265/Nudge)
 - [Latest release](https://github.com/nituls265/Nudge/releases/latest)

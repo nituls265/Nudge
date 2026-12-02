@@ -2,15 +2,23 @@ Nudge is a free, open-source Android app to help you stop doomscrolling and buil
 
 WHAT NUDGE DOES
 
-A draggable bubble floats over every app and counts your scrolls live, so you can see the number climb in real time, no matter which app you're in.
+A draggable bubble floats over every app and counts your scrolls live, so you can see the number climb in real time, no matter which app you're in (Precision mode).
 
-Each day gets a single Wellness Score from 0 to 100, built from your scroll volume, session length, how often you unlock your phone, your bedtime habits, and the apps you use, so a heavy day tells you why, not just that it was heavy.
+Each day gets a single Wellness Score from 0 to 100, built from your scroll volume, session length, how often you unlock your phone, your bedtime habits, and the apps you use, so a heavy day tells you why, not just that it was heavy. In Standard mode, which doesn't count scrolls, the score is built from the other drivers.
 
-Scroll fast while doomscrolling and the bubble glows amber. Keep going and you get a notification, then a full-screen prompt to take a short break. Ignoring it is always an option.
+In Precision mode, scroll fast while doomscrolling and the bubble glows amber. Keep going and you get a notification, then a full-screen prompt to take a short break. Ignoring it is always an option.
 
 A history dashboard shows your score, scrolls, unlocks and screen time over the last 7, 30 and 90 days, along with your peak activity hour and a per-app breakdown of where your scrolling actually goes.
 
 Pause tracking or reset your data any time, for the days you don't want Nudge watching.
+
+TWO WAYS TO TRACK
+
+Standard counts unlocks, session length and time in feed apps like Instagram and YouTube. It uses no accessibility service, so banking and government apps that refuse to run beside one are not affected by Nudge. It doesn't count scrolls.
+
+Precision also counts every scroll, using Android's accessibility service. If an app you choose (a banking app, say) is open, Nudge can pause itself, then offer to turn scroll tracking back on when you open a feed app.
+
+You choose the first time you open Nudge and can switch any time in Settings. People who already use Nudge stay on Precision.
 
 PRIVACY
 
@@ -20,9 +28,15 @@ This F-Droid build has analytics removed entirely: the opt-in analytics toggle t
 
 PERMISSIONS
 
-Nudge asks for the Accessibility permission because that's the only way Android lets an app notice scrolling in other apps. Nudge only listens for the signal that a scroll happened and which app it was in. It never reads screen content: no text, messages, images or passwords, and it never taps or types for you.
+Standard mode needs no accessibility permission. It asks for Usage access, which lets Android tell Nudge which app is in front and for how long, to show your time in feed apps. That stays on your phone.
 
-Nudge also asks for "Display over other apps", which is what lets the live bubble float on top of whatever app you're using. You can revoke either permission at any time in Android's settings.
+Precision mode asks for the Accessibility permission because that's the only way Android lets an app notice scrolling in other apps. Nudge only listens for the signal that a scroll happened and which app it was in. It never reads screen content: no text, messages, images or passwords, and it never taps or types for you. Android's permission screen uses general wording that can sound broader than this.
+
+Precision also asks for "Display over other apps", which is what lets the live bubble float on top of whatever app you're using.
+
+In Standard mode, or when Precision's banking-app pause is on, Nudge runs a small background service with a quiet notification so unlock and session tracking keep working.
+
+You can revoke any permission at any time in Android's settings.
 
 OPTIONAL LAPTOP SYNC
 

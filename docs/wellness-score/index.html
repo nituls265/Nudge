@@ -24,7 +24,7 @@
     "description": "The five drivers and five tiers behind Nudge's daily 0-100 wellness score, straight from the app's open-source code.",
     "author": { "@type": "Person", "name": "Nitul Shah" },
     "datePublished": "2026-11-02",
-    "dateModified": "2026-11-02",
+    "dateModified": "2026-12-02",
     "mainEntityOfPage": "https://nituls265.github.io/Nudge/wellness-score/"
   }
   </script>
@@ -51,10 +51,10 @@
     <article class="content wrap" aria-labelledby="page-title">
       <p class="breadcrumb"><a href="../">Nudge</a> / Wellness score</p>
       <h1 id="page-title">How the Nudge wellness score works</h1>
-      <p class="byline">By <a href="../about/">Nitul Shah</a> · Last updated <time datetime="2026-11-02">November 2, 2026</time></p>
+      <p class="byline">By <a href="../about/">Nitul Shah</a> · Last updated <time datetime="2026-12-02">December 2, 2026</time></p>
 
       <h2>What is the wellness score?</h2>
-      <p>Every day, Nudge computes a single score from 0 to 100 for that day, built from five drivers that together add up to 100 points. It's shown on the home screen as soon as the Accessibility service is turned on — it isn't hidden while the app learns your habits. Instead, any driver that needs history it doesn't have yet (see "Calibration" below) falls back to a neutral, non-penalising value until that history exists, rather than showing nothing.</p>
+      <p>Every day, Nudge computes a single score from 0 to 100 for that day, built from five drivers that together add up to 100 points. It's shown on the home screen as soon as tracking is on (Standard mode straight away, Precision once the Accessibility service is on) — it isn't hidden while the app learns your habits. Instead, any driver that needs history it doesn't have yet (see "Calibration" below) falls back to a neutral, non-penalising value until that history exists, rather than showing nothing.</p>
 
       <h2>What are the five drivers?</h2>
       <ul>
@@ -64,6 +64,9 @@
         <li><strong>Time Hygiene (0–20 points)</strong> — a combination of how late your last unlock was (checking in the middle of the night scores lowest), how long your phone went untouched overnight, and how close today's first unlock was to your own usual time.</li>
         <li><strong>App Quality (0–15 points)</strong> — based on the single app you scrolled in most today. Nudge classifies apps into productive, long-form, mixed, passive-social, and short-form-video categories, each worth different points, using a small built-in list of well-known short-form/social apps plus a handful of recognised productivity apps; anything else is scored as mixed.</li>
       </ul>
+
+      <h2>How does the score work in Standard mode?</h2>
+      <p>Standard mode doesn't count scrolls, so Scroll Volume and App Quality, the two drivers that depend on them, can't be scored. Rather than hand out their points for free, Nudge leaves them out: the other three drivers (Session Behaviour, Unlock Frequency and Time Hygiene, 55 points in total) are scaled to a 0–100 score, and the two missing drivers are hidden on the home screen and in the history breakdown. A day you tracked in Precision mode keeps its original five-driver score, so switching modes doesn't rewrite your history.</p>
 
       <h2>What are the five tiers?</h2>
       <p>The total score (0–100) maps to one of five tiers:</p>

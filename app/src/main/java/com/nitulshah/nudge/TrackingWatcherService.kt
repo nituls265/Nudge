@@ -35,12 +35,28 @@ class TrackingWatcherService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // Set once this service holds the shared session tracker, so onDestroy only
+    // releases what it acquired (the accessibility service may hold it too).
+    private var trackerAcquired = false
+
     override fun onCreate() {
         super.onCreate()
         prefs = TrackingPrefs(this)
         NotificationHelper.createChannel(applicationContext)
-        startAsForeground()
+        try {
+            startAsForeground()
+        } catch (e: Exception) {
+            // Android can refuse a foreground start (for example when it restarts
+            // this service while the app is in the background). This service shares
+            // a process with the accessibility service, so an uncaught exception here
+            // would kill it too and wipe the live counters. Stand down instead; the
+            // next app open or reboot starts the watcher again from an allowed place.
+            e.printStackTrace()
+            stopSelf()
+            return
+        }
         SessionTracker.acquire(applicationContext)
+        trackerAcquired = true
         foreground = UsageAccess.ForegroundWatcher(applicationContext)
         scope.launch { loop() }
     }
@@ -48,7 +64,10 @@ class TrackingWatcherService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
-        SessionTracker.release(applicationContext)
+        if (trackerAcquired) {
+            trackerAcquired = false
+            SessionTracker.release(applicationContext)
+        }
         scope.cancel()
         super.onDestroy()
     }
